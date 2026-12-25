@@ -1,0 +1,106 @@
+Draw the rows of grouped lists directly
+
+Settings, Wipe, Advanced and most other pages show lists with rounded groups.
+For every visible row, in every frame, OrangeFox made a new picture as large as
+the row, filled it with one colour and blended it onto the screen:
+  https://gitlab.com/OrangeFox/bootable/Recovery/-/blob/8d3349a974abf4da7e477d2f590386566ede1d5e/gui/scrolllist.cpp
+A tapas at full CPU speed drew only 8 to 17 frames per second while scrolling.
+
+This fills the rows directly and uses a small picture for the rounded corners
+only. A test on a PC gave the same pixels as before.
+
+diff --git a/gui/scrolllist.cpp b/gui/scrolllist.cpp
+index 41951dc..5e972ca 100755
+--- a/gui/scrolllist.cpp
++++ b/gui/scrolllist.cpp
+@@ -401,6 +401,38 @@ void GUIScrollList::RenderItem(size_t itemindex __unused, int yPos, bool selecte
+ 	RenderStdItem(yPos, selected, NULL, "implement RenderItem!");
+ }
+ 
++// Fills everything except the corners directly. Only the corners need a picture.
++static void RenderRoundedRect(int x, int y, int w, int h, int radius, COLOR color, RoundedCornerFlags corners)
++{
++	int r = corners == RoundedCornerFlags::NONE ? 0 : std::min(radius, std::min(w, h) / 2);
++
++	gr_color(color.red, color.green, color.blue, color.alpha);
++	gr_fill(x, y + r, w, h - 2 * r);
++	if (r == 0)
++		return;
++	gr_fill(x + r, y, w - 2 * r, r);
++	gr_fill(x + r, y + h - r, w - 2 * r, r);
++
++	GGLSurface circle;
++	memset(&circle, 0, sizeof(circle));
++	circle.version = sizeof(circle);
++	circle.width = circle.height = circle.stride = 2 * r;
++	circle.data = (GGLubyte*)createShape(2 * r, 2 * r, r, 0, color, RoundedCornerFlags::ALL);
++	circle.format = res_get_pixel_format();
++
++	const RoundedCornerFlags flags[] = { RoundedCornerFlags::TOP_LEFT, RoundedCornerFlags::TOP_RIGHT,
++		RoundedCornerFlags::BOTTOM_LEFT, RoundedCornerFlags::BOTTOM_RIGHT };
++	for (int i = 0; i < 4; i++) {
++		int right = i % 2, bottom = i / 2;
++		int cornerX = right ? x + w - r : x, cornerY = bottom ? y + h - r : y;
++		if (corners & flags[i])
++			gr_blit((gr_surface)&circle, right * r, bottom * r, r, r, cornerX, cornerY);
++		else
++			gr_fill(cornerX, cornerY, r, r);
++	}
++	free(circle.data);
++}
++
+ void GUIScrollList::RenderStdItem(int yPos, bool selected, ImageResource* icon, const char* text, const char* addtext, int groupStatus)
+ {
+ 	COLOR highlightColor = {0, 0, 0, 0};
+@@ -428,16 +460,7 @@ void GUIScrollList::RenderStdItem(int yPos, bool selected, ImageResource* icon,
+ 		int w = mRenderW - 2 * groupOffset;
+ 		int h = iconAndTextH;
+ 		int y = yPos;
+-		int r = 32;
+ 		RoundedCornerFlags corners = RoundedCornerFlags::NONE;
+-		int s = 0;
+-
+-		GGLSurface *surface = nullptr;
+-		uint32_t* img = nullptr;
+-		uint32_t* hl_img = nullptr;
+-		surface = (GGLSurface *)malloc(sizeof(GGLSurface));
+-		memset(surface, 0, sizeof(GGLSurface));
+-		surface->version = sizeof(surface);
+ 
+ 		// [Yacha] Apply padding correctly to the group background
+ 		if (groupStatus == 1 || groupStatus == 4) { // First or single item
+@@ -453,31 +476,15 @@ void GUIScrollList::RenderStdItem(int yPos, bool selected, ImageResource* icon,
+ 
+ 		if (groupStatus == 1) {
+ 			corners = RoundedCornerFlags::TOP_LEFT | RoundedCornerFlags::TOP_RIGHT;
+-		} else if (groupStatus == 2) {
+-			r = 0;
+ 		} else if (groupStatus == 3) {
+ 			corners = RoundedCornerFlags::BOTTOM_LEFT | RoundedCornerFlags::BOTTOM_RIGHT;
+ 		} else if (groupStatus == 4) {
+ 			corners = RoundedCornerFlags::ALL;
+ 		}
+ 
+-		img = createShape(w, h, r, s, groupColor, corners);
+-
+-		surface->width = w;
+-		surface->height = h;
+-		surface->stride = w;
+-		surface->data = (GGLubyte*)img;
+-		surface->format = res_get_pixel_format();
+-
+-		gr_blit((gr_surface)surface, 0, 0, w, h, x, y);
+-		if (isHighlight) {
+-			hl_img = createShape(w, h, r, s, highlightColor, corners);
+-			surface->data = (GGLubyte*)hl_img;
+-			gr_blit((gr_surface)surface, 0, 0, w, h, x, y);
+-		}
+-		res_free_surface(surface);
+-		free(img);
+-		free(hl_img);
++		RenderRoundedRect(x, y, w, h, 32, groupColor, corners);
++		if (isHighlight)
++			RenderRoundedRect(x, y, w, h, 32, highlightColor, corners);
+ 
+ 		// render group arrow
+ 		if (groupArrow && groupArrow->GetResource()) {
