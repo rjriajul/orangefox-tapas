@@ -3,8 +3,8 @@ Make list scrolling independent of the frame rate
 The glide after a swipe is counted per drawn frame, with values made for the
 default of 30 frames per second. The tapas device tree asks for 120:
   https://gitlab.com/OrangeFox/device/topaz/-/commit/73c6c629
-At 120 a swipe must be four times as fast to start a glide, and the glide is
-four times as short, so lists stop at once when the finger is lifted.
+The faster the screen is drawn, the shorter the glide. At a real 120, swipes of
+up to about 1900 pixels per second would not glide at all.
 
 This counts time instead of frames. The glide is now about the same at any
 rate, and about as long as it was at 30 frames per second.
