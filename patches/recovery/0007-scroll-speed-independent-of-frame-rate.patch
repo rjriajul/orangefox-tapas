@@ -1,0 +1,157 @@
+Make list scrolling independent of the frame rate
+
+The glide after a swipe is counted per drawn frame, with values made for the
+default of 30 frames per second. The tapas device tree asks for 120:
+  https://gitlab.com/OrangeFox/device/topaz/-/commit/73c6c629
+At 120 a swipe must be four times as fast to start a glide, and the glide is
+four times as short, so lists stop at once when the finger is lifted.
+
+This counts time instead of frames. The glide is now about the same at any
+rate, and about as long as it was at 30 frames per second.
+  https://gitlab.com/OrangeFox/bootable/Recovery/-/blob/8d3349a974abf4da7e477d2f590386566ede1d5e/gui/scrolllist.cpp
+
+diff --git a/gui/objects.hpp b/gui/objects.hpp
+index bdf35bd..59bbfd0 100644
+--- a/gui/objects.hpp
++++ b/gui/objects.hpp
+@@ -684,12 +684,15 @@ protected:
+ 	int mFastScrollRectTouchY; // offset from top of fastscroll rect where the user initially touched
+ 	bool hasScroll; // indicates that we have enough items in the list to scroll
+ 	int firstDisplayedItem; // this item goes at the top of the display list - may only be partially visible
+-	int scrollingSpeed; // on a touch release, this is set based on the difference in the y-axis between the last 2 touches and indicates how fast the kinetic scrolling will go
++	float scrollingSpeed; // in pixels per 1/30 second; set on a touch release and indicates how fast the kinetic scrolling will go
++	float dragSpeed; // speed of the last drag, in pixels per 1/30 second
++	float scrollRemainder; // fraction of a pixel that kinetic scrolling still has to move
++	timespec lastMoveTime; // when the list was last moved, by a finger or by kinetic scrolling
+ 	int y_offset; // this is how many pixels offset in the y axis for per pixel scrolling, is always <= 0 and should never be < -actualItemHeight
+ 	bool allowSelection; // true if touched item can be selected, false for pure read-only lists and the console
+ 	size_t selectedItem; // selected item index after the initial touch, set to -1 if we are scrolling
+ 	int touchDebounce; // debounce for touches, minimum of 6 pixels but may be larger calculated based actualItemHeight / 3
+-	int lastY, last2Y; // last 2 touch locations, used for tracking kinetic scroll speed
++	int lastY; // last touch location
+ 	int fastScroll; // indicates that the inital touch was inside the fastscroll region - makes for easier fast scrolling as the touches don't have to stay within the fast scroll region and you drag your finger
+ 	int mUpdate; // indicates that a change took place and we need to re-render
+ 	bool AddLines(std::vector<std::string>* origText, std::vector<std::string>* origColor, size_t* lastCount, std::vector<std::string>* rText, std::vector<std::string>* rColor);
+diff --git a/gui/scrolllist.cpp b/gui/scrolllist.cpp
+index 2b06941..41951dc 100755
+--- a/gui/scrolllist.cpp
++++ b/gui/scrolllist.cpp
+@@ -19,6 +19,7 @@
+ 	along with TWRP.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <math.h>
+ #include <string.h>
+ 
+ extern "C" {
+@@ -33,13 +34,26 @@ extern "C" {
+ 
+ const float SCROLLING_SPEED_DECREMENT = 0.9; // friction
+ const int SCROLLING_FLOOR = 2; // minimum pixels for scrolling to stop
++const float SCROLLING_FPS = 30; // the values above, and touchDebounce for a release, are per frame at this rate
++
++// Time since "last" in frames of 1/30 second, so that scrolling does not depend on TW_FRAMERATE. Sets "last" to now.
++static float FramesSince(timespec& last)
++{
++	timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	float seconds = (now.tv_sec - last.tv_sec) + (now.tv_nsec - last.tv_nsec) / 1000000000.0f;
++	last = now;
++	return seconds * SCROLLING_FPS;
++}
+ 
+ GUIScrollList::GUIScrollList(xml_node<>* node) : GUIObject(node)
+ {
+ 	xml_node<>* child;
+ 	xml_attribute<>* attr;
+ 
+-	firstDisplayedItem = mItemSpacing = mFontHeight = mSeparatorH = y_offset = scrollingSpeed = 0;
++	firstDisplayedItem = mItemSpacing = mFontHeight = mSeparatorH = y_offset = 0;
++	scrollingSpeed = dragSpeed = scrollRemainder = 0;
++	lastMoveTime = {};
+ 	mPadding = maxIconWidth = maxIconHeight =  mHeaderIconHeight = mHeaderIconWidth = 0;
+ 	mHeaderSeparatorH = mHeaderH = actualItemHeight = 0;
+ 	mHeaderIsStatic = false;
+@@ -48,7 +62,7 @@ GUIScrollList::GUIScrollList(xml_node<>* node) : GUIObject(node)
+ 	mFont = NULL;
+ 	mFastScrollW = mFastScrollLineW = mFastScrollRectW = mFastScrollRectH = 0;
+ 	mFastScrollRectCurrentY = mFastScrollRectCurrentH = mFastScrollRectTouchY = 0;
+-	lastY = last2Y = fastScroll = 0;
++	lastY = fastScroll = 0;
+ 	mUpdate = 0;
+ 	touchDebounce = 6;
+ 	ConvertStrToColor("black", &mBackgroundColor);
+@@ -532,29 +546,17 @@ int GUIScrollList::Update(void)
+ 	// maximum number of items to scroll per update
+ 	float maxItemsScrolledPerFrame = std::max(2.5, float(GetDisplayItemCount() / 4) + 0.5);
+ 
+-	int maxScrollDistance = actualItemHeight * maxItemsScrolledPerFrame;
+-	int oldScrollingSpeed = scrollingSpeed;
+-	if (scrollingSpeed == 0) {
+-		// Do nothing
++	if (scrollingSpeed == 0)
+ 		return 0;
+-	} else if (scrollingSpeed > 0) {
+-		if (scrollingSpeed < maxScrollDistance)
+-			y_offset += scrollingSpeed;
+-		else
+-			y_offset += maxScrollDistance;
+-		scrollingSpeed *= SCROLLING_SPEED_DECREMENT;
+-		if (scrollingSpeed == oldScrollingSpeed)
+-			--scrollingSpeed;
+-	} else if (scrollingSpeed < 0) {
+-		if (abs(scrollingSpeed) < maxScrollDistance)
+-			y_offset += scrollingSpeed;
+-		else
+-			y_offset -= maxScrollDistance;
+-		scrollingSpeed *= SCROLLING_SPEED_DECREMENT;
+-		if (scrollingSpeed == oldScrollingSpeed)
+-			++scrollingSpeed;
+-	}
+-	if (abs(scrollingSpeed) < SCROLLING_FLOOR)
++
++	float maxScrollDistance = actualItemHeight * maxItemsScrolledPerFrame;
++	float frames = std::min(FramesSince(lastMoveTime), 3.0f); // don't jump after a stall
++	scrollRemainder += std::max(-maxScrollDistance, std::min(scrollingSpeed, maxScrollDistance)) * frames;
++	int distance = scrollRemainder;
++	scrollRemainder -= distance;
++	y_offset += distance;
++	scrollingSpeed *= powf(SCROLLING_SPEED_DECREMENT, frames);
++	if (fabsf(scrollingSpeed) < SCROLLING_FLOOR)
+ 		scrollingSpeed = 0;
+ 	HandleScrolling();
+ 	mUpdate = 1;
+@@ -620,7 +622,9 @@ int GUIScrollList::NotifyTouch(TOUCH_STATE state, int x, int y)
+ 		}
+ 		if (selectedItem != NO_ITEM)
+ 			mUpdate = 1;
+-		lastY = last2Y = y;
++		lastY = y;
++		dragSpeed = 0;
++		clock_gettime(CLOCK_MONOTONIC, &lastMoveTime);
+ 		break;
+ 
+ 	case TOUCH_DRAG:
+@@ -659,7 +663,7 @@ int GUIScrollList::NotifyTouch(TOUCH_STATE state, int x, int y)
+ 		// Handle scrolling
+ 		if (hasScroll) {
+ 			y_offset += y - lastY; // adjust the scrolling offset based on the difference between the starting touch and the current touch
+-			last2Y = lastY; // keep track of previous y locations so that we can tell how fast to scroll for kinetic scrolling
++			dragSpeed = (y - lastY) / std::max(FramesSince(lastMoveTime), 0.1f); // tells us how fast to scroll for kinetic scrolling
+ 			lastY = y; // update last touch to the current touch so we can tell how far and what direction we scroll for the next touch event
+ 
+ 			HandleScrolling();
+@@ -690,9 +694,11 @@ int GUIScrollList::NotifyTouch(TOUCH_STATE state, int x, int y)
+ 				selectedItem = NO_ITEM;
+ 		} else {
+ 			// Start kinetic scrolling
+-			scrollingSpeed = lastY - last2Y;
+-			if (abs(scrollingSpeed) < touchDebounce)
++			scrollingSpeed = dragSpeed;
++			if (fabsf(scrollingSpeed) < touchDebounce)
+ 				scrollingSpeed = 0;
++			scrollRemainder = 0;
++			clock_gettime(CLOCK_MONOTONIC, &lastMoveTime);
+ 		}
+ 	case TOUCH_REPEAT:
+ 	//case TOUCH_HOLD:
