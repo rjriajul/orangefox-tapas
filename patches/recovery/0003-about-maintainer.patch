@@ -1,0 +1,67 @@
+Show a link and a contact for the maintainer on the "About" page
+
+Adds OF_MAINTAINER_LINK (own line, at the unused position cardtxt_8) and
+OF_MAINTAINER_CONTACT (next to "Maintainer"). Both are empty by default.
+
+diff --git a/data.cpp b/data.cpp
+index 1d995b7..e5413cd 100755
+--- a/data.cpp
++++ b/data.cpp
+@@ -734,6 +734,8 @@ void DataManager::SetDefaultValues()
+ 
+   mConst.SetValue(TW_VERSION_VAR, FOX_BUILD);
+   mConst.SetValue(OF_MAINTAINER_STR, OF_MAINTAINER);
++  mConst.SetValue(OF_MAINTAINER_LINK_STR, OF_MAINTAINER_LINK);
++  mConst.SetValue(OF_MAINTAINER_CONTACT_STR, OF_MAINTAINER_CONTACT);
+   mConst.SetValue(BUILD_TYPE_STR, FOX_BUILD_TYPE);
+   mConst.SetValue("fox_branch", FOX_BRANCH);
+ 
+diff --git a/gui/theme/portrait_hdpi/pages/settings.xml b/gui/theme/portrait_hdpi/pages/settings.xml
+index db82784..3d6a3e4 100644
+--- a/gui/theme/portrait_hdpi/pages/settings.xml
++++ b/gui/theme/portrait_hdpi/pages/settings.xml
+@@ -1152,7 +1152,15 @@
+ 				<condition var1="of_maintainer" op="!=" var2="2"/>
+ 				<condition var1="of_maintainer" op="!=" var2="1"/>
+ 				<placement x="%card_txt_x%" y="%cardtxt_7%"/>
+-				<text>{@abt_maintainer}</text>
++				<text>{@abt_maintainer}  %of_maintainer_contact%</text>
++			</text>
++
++			<text style="about_info">
++				<condition var1="of_maintainer" op="!=" var2="3"/>
++				<condition var1="of_maintainer" op="!=" var2="2"/>
++				<condition var1="of_maintainer" op="!=" var2="1"/>
++				<placement x="%card_txt_x%" y="%cardtxt_8%"/>
++				<text>%of_maintainer_link%</text>
+ 			</text>
+ 			<!-- Card -->
+ 			
+diff --git a/orangefox.mk b/orangefox.mk
+index 7dfccd4..61327e5 100644
+--- a/orangefox.mk
++++ b/orangefox.mk
+@@ -209,6 +209,10 @@ else
+     LOCAL_CFLAGS += -DOF_MAINTAINER='"Testing build (unofficial)"'
+ endif
+ 
++# optional details below the maintainer's name on the "About" page
++LOCAL_CFLAGS += -DOF_MAINTAINER_LINK='"$(OF_MAINTAINER_LINK)"'
++LOCAL_CFLAGS += -DOF_MAINTAINER_CONTACT='"$(OF_MAINTAINER_CONTACT)"'
++
+ ifneq ($(OF_FLASHLIGHT_ENABLE),)
+     LOCAL_CFLAGS += -DOF_FLASHLIGHT_ENABLE='"$(OF_FLASHLIGHT_ENABLE)"'
+ else
+diff --git a/variables.h b/variables.h
+index 75f6768..9755d26 100644
+--- a/variables.h
++++ b/variables.h
+@@ -30,6 +30,8 @@
+ // OrangeFox - Values
+ #define FOX_DEVICE              FOX_DEVICE_MODEL
+ #define OF_MAINTAINER_STR	"of_maintainer"
++#define OF_MAINTAINER_LINK_STR	"of_maintainer_link"
++#define OF_MAINTAINER_CONTACT_STR	"of_maintainer_contact"
+ #define OF_FLASHLIGHT_ENABLE_STR "of_flashlight_enable"
+ 
+ // fordownloads values

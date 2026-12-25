@@ -1,0 +1,25 @@
+Name the maintainer of this build on the "About" page
+
+OF_MAINTAINER is OrangeFox's own setting for the name. OrangeFox has no field
+for a link or a contact, so patches/recovery/0003-about-maintainer.patch adds
+OF_MAINTAINER_LINK and OF_MAINTAINER_CONTACT. Change all details here.
+
+  https://wiki.orangefox.tech/dev/build_vars
+
+diff --git a/fox_topaz.mk b/fox_topaz.mk
+index afd08b2..da708aa 100644
+--- a/fox_topaz.mk
++++ b/fox_topaz.mk
+@@ -26,6 +26,12 @@ OF_STATUS_INDENT_RIGHT := 48
+ OF_ALLOW_DISABLE_NAVBAR := 0
+ OF_CLOCK_POS := 1
+ 
++# "About" page: who maintains this build
++OF_MAINTAINER := Riajul
++OF_MAINTAINER_LINK := github.com/rjriajul
++# optional, shown next to "Maintainer", for example @name
++OF_MAINTAINER_CONTACT :=
++
+ # other stuff
+ OF_USE_GREEN_LED := 0
+ OF_QUICK_BACKUP_LIST := /boot;/data;/init_boot;
