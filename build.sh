@@ -18,6 +18,10 @@ TREE="$WORK/topaz"
 RESULT="$ROOT/out/$VARIANT"
 PRODUCT_OUT="$SRC/out/target/product/topaz"
 
+# The official commit that device/xiaomi/topaz is a copy of.
+TREE_URL="https://gitlab.com/OrangeFox/device/topaz.git"
+TREE_COMMIT="b2bb6d11a8378205fb7fbd581c2f0b91a5063e1e"
+
 # The launcher checks the signature of the repo code it downloads.
 REPO_URL="https://storage.googleapis.com/git-repo-downloads/repo-2.75"
 REPO_SHA256="d5a78beb87231cadcab6cf40a4db7ea563db70e67a21c249c99090fed6b448a7"
@@ -67,11 +71,11 @@ get_repo_tool() {
 
 get_device_tree() {
   local file
-  clone https://gitlab.com/OrangeFox/device/topaz.git fox_12.1 "$TREE"
+  cp -a "$ROOT/device/xiaomi/topaz" "$TREE"
   if [ "$VARIANT" = patched ]; then
     for file in "$ROOT"/patches/*.patch; do
       echo "Applying ${file##*/}"
-      git -C "$TREE" apply "$file" || die "${file##*/} no longer applies"
+      patch -d "$TREE" -p1 --fuzz=0 --no-backup-if-mismatch <"$file" || die "${file##*/} no longer applies"
     done
   fi
 }
@@ -124,6 +128,7 @@ sync_source() {
 # One line for every git checkout in the source: path, commit, address.
 list_commits() {
   local git_dir dir
+  echo "device/xiaomi/topaz $TREE_COMMIT $TREE_URL"
   echo "sync $(git -C "$WORK/sync" rev-parse HEAD) https://gitlab.com/OrangeFox/sync.git"
   (
     cd "$SRC"
