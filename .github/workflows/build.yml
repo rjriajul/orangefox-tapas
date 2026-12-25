@@ -46,10 +46,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            bc bison build-essential cpio curl device-tree-compiler flex fontconfig \
+            bc bison build-essential ccache cpio curl device-tree-compiler flex fontconfig \
             g++-multilib gcc-multilib git gnupg gperf jq lib32ncurses-dev lib32z1-dev \
             libc6-dev-i386 libelf-dev libncurses-dev libssl-dev libxml2-utils lz4 m4 \
             python-is-python3 python3 rsync unzip uuid-runtime xsltproc zip zlib1g-dev
+
+      - name: Reuse compiled files from the last build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ccache
+          key: ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-
 
       - name: Build
         run: bash build.sh "$VARIANT" 2>&1 | tee build.log

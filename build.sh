@@ -9,6 +9,8 @@
 #
 # Needs x86-64 Linux, about 16 GB RAM plus swap, and 60 GB free disk.
 # The source goes to $WORK (default ./work), the results to ./out/<variant>.
+# If ccache is installed, compiled files are kept in $CCACHE_DIR (default
+# ./ccache) and the next build is faster.
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
@@ -152,6 +154,12 @@ compile() {
   if [ "$VARIANT" = patched ]; then
     export FOX_VARIANT=patched
   fi
+  if command -v ccache >/dev/null; then
+    export USE_CCACHE=1
+    CCACHE_EXEC="$(command -v ccache)"
+    export CCACHE_EXEC CCACHE_DIR="${CCACHE_DIR:-$ROOT/ccache}"
+    ccache --max-size=5G --zero-stats
+  fi
   cd "$SRC"
   # The Android build functions do not work with these shell options.
   set +eu
@@ -160,6 +168,7 @@ compile() {
   lunch twrp_topaz-eng || die "lunch twrp_topaz-eng failed"
   mka adbd recoveryimage || die "the build failed"
   set -eu
+  if [ -n "${CCACHE_EXEC:-}" ]; then ccache --show-stats; fi
   cd "$ROOT"
 }
 

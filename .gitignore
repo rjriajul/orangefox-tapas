@@ -1,4 +1,5 @@
 /work/
+/ccache/
 /out/
 /build.log
 __pycache__/
