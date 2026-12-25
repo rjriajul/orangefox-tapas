@@ -1,0 +1,120 @@
+Blend images, text and transparent areas faster
+
+The drawing library has ready-made fast loops for 16-bit screens only. On a
+32-bit screen, code made at run time calculates every pixel, also those that
+are fully transparent or fully opaque.
+
+This adds loops for the three cases that OrangeFox uses. They skip transparent
+pixels and copy opaque ones. A test on a PC against the library's own slow path
+gave the same colours, apart from rounding by 1 of 255 per blend.
+
+diff --git a/libpixelflinger/scanline.cpp b/libpixelflinger/scanline.cpp
+index 4cc23c7..948c299 100644
+--- a/libpixelflinger/scanline.cpp
++++ b/libpixelflinger/scanline.cpp
+@@ -112,6 +112,9 @@ static void scanline_t32cb16_clamp_dither(context_t* c);
+ static void scanline_col32cb16blend(context_t* c);
+ static void scanline_t16cb16_clamp(context_t* c);
+ static void scanline_t16cb16blend_clamp_mod(context_t* c);
++static void scanline_t32cb32blend_srca(context_t* c);
++static void scanline_a8cb32blend_srca(context_t* c);
++static void scanline_col32cb32blend_srca(context_t* c);
+ static void scanline_memcpy(context_t* c);
+ static void scanline_memset8(context_t* c);
+ static void scanline_memset16(context_t* c);
+@@ -164,7 +167,7 @@ struct shortcut_t {
+  * Quick reminders:
+  *   - the last nibble of the first value is the destination buffer format.
+  *   - the last nibble of the third value is the source texture format
+- *   - formats: 4=rgb565 1=abgr8888 2=xbgr8888
++ *   - formats: 4=rgb565 1=abgr8888 2=xbgr8888 8=a8
+  *
+  * In the descriptions below:
+  *
+@@ -247,6 +250,16 @@ static shortcut_t shortcuts[] = {
+     { { { 0x03515104, 0x00000077, { 0x00000000, 0x00000000 } },
+         { 0xFFFFFFFF, 0xFFFFFFFF, { 0xFFFFFFFF, 0xFFFFFFFF } } },
+         "565 fb, 8888 fixed color", scanline_col32cb16blend, init_y_packed  },  
++    /* everything that a 32-bit recovery blends: images, text and transparent areas */
++    { { { 0x03545401, 0x00000077, { 0x00000A01, 0x00000000 } },
++        { 0xFFFFFFFF, 0xFFFFFEFF, { 0xFFFFFFFF, 0x0000003F } } },
++        "8888 fb, 8888 tx, blend dst:ONE_MINUS_SRCA src:SRCA", scanline_t32cb32blend_srca, init_y_noop },
++    { { { 0x03545401, 0x00000077, { 0x00000A08, 0x00000000 } },
++        { 0xFFFFFFFF, 0xFFFFFEFF, { 0xFFFFFFFF, 0x0000003F } } },
++        "8888 fb, a8 tx, blend dst:ONE_MINUS_SRCA src:SRCA", scanline_a8cb32blend_srca, init_y_packed },
++    { { { 0x03545401, 0x00000077, { 0x00000000, 0x00000000 } },
++        { 0xFFFFFFFF, 0xFFFFFEFF, { 0xFFFFFFFF, 0xFFFFFFFF } } },
++        "8888 fb, 8888 fixed color, blend dst:ONE_MINUS_SRCA src:SRCA", scanline_col32cb32blend_srca, init_y_packed },
+     { { { 0x00000000, 0x00000000, { 0x00000000, 0x00000000 } },
+         { 0x00000000, 0x00000007, { 0x00000000, 0x00000000 } } },
+         "(nop) alpha test", scanline_noop, init_y_noop },
+@@ -2225,6 +2238,69 @@ void scanline_t32cb16blend_srca(context_t* c)
+     }
+ }
+ 
++// s * a + d * (1 - a) for all four channels, rounded
++static inline uint32_t blend_8888(uint32_t s, uint32_t d, uint32_t a)
++{
++    const uint32_t mask = 0x00FF00FF;
++    const uint32_t ia = 255 - a;
++    uint32_t rb = (s & mask) * a + (d & mask) * ia + 0x00800080;
++    uint32_t ga = ((s >> 8) & mask) * a + ((d >> 8) & mask) * ia + 0x00800080;
++    rb = ((rb + ((rb >> 8) & mask)) >> 8) & mask;
++    ga = (ga + ((ga >> 8) & mask)) & ~mask;
++    return rb | ga;
++}
++
++static inline uint32_t* scanline_dst32(context_t* c)
++{
++    surface_t* cb = &(c->state.buffers.color);
++    return reinterpret_cast<uint32_t*>(cb->data) + (c->iterators.xl + (cb->stride * c->iterators.y));
++}
++
++void scanline_t32cb32blend_srca(context_t* c)
++{
++    uint32_t* dst = scanline_dst32(c);
++    horz_iterator32 hi(c);
++
++    for (int ct = c->iterators.xr - c->iterators.xl; ct > 0; ct--, dst++) {
++        const uint32_t s = GGL_RGBA_TO_HOST(hi.get_pixel32());
++        const uint32_t a = s >> 24;
++        if (a == 255)
++            *dst = GGL_HOST_TO_RGBA(s);
++        else if (a)
++            *dst = GGL_HOST_TO_RGBA(blend_8888(s, GGL_RGBA_TO_HOST(*dst), a));
++    }
++}
++
++void scanline_a8cb32blend_srca(context_t* c)
++{
++    uint32_t* dst = scanline_dst32(c);
++    const texture_t& tx = c->state.texture[0];
++    const int32_t u = (tx.shade.is0>>16) + c->iterators.xl;
++    const int32_t v = (tx.shade.it0>>16) + c->iterators.y;
++    const uint8_t* src = reinterpret_cast<const uint8_t*>(tx.surface.data) + (u + (tx.surface.stride * v));
++    const uint32_t color = c->packed8888 | 0xFF000000;
++
++    for (int ct = c->iterators.xr - c->iterators.xl; ct > 0; ct--, dst++) {
++        const uint32_t a = *src++;
++        if (a == 255)
++            *dst = GGL_HOST_TO_RGBA(color);
++        else if (a)
++            *dst = GGL_HOST_TO_RGBA(blend_8888(color, GGL_RGBA_TO_HOST(*dst), a));
++    }
++}
++
++void scanline_col32cb32blend_srca(context_t* c)
++{
++    uint32_t* dst = scanline_dst32(c);
++    const uint32_t color = c->packed8888;
++    const uint32_t a = color >> 24;
++
++    if (a == 0)
++        return;
++    for (int ct = c->iterators.xr - c->iterators.xl; ct > 0; ct--, dst++)
++        *dst = GGL_HOST_TO_RGBA(blend_8888(color, GGL_RGBA_TO_HOST(*dst), a));
++}
++
+ void scanline_t16cb16blend_clamp_mod(context_t* c)
+ {
+     const int a = c->iterators.ydady >> (GGL_COLOR_BITS-8);
