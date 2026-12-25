@@ -1,0 +1,26 @@
+Require a recovery restart after flashing a ROM
+
+After a ROM flash the phone switches slots, and OrangeFox still runs with the
+old slot's state. With this setting OrangeFox refuses further flashing and
+data formatting until it has been restarted.
+
+Same setting, same maintainer (DarthJabba9), on two other phones:
+  https://gitlab.com/OrangeFox/device/alioth/-/commit/ae551b1e
+  https://gitlab.com/OrangeFox/device/garnet/-/commit/3bff1299
+What it does in the OrangeFox source:
+  https://gitlab.com/OrangeFox/bootable/Recovery/-/commit/b94d8155
+
+diff --git a/fox_topaz.mk b/fox_topaz.mk
+index 80726b1..afd08b2 100644
+--- a/fox_topaz.mk
++++ b/fox_topaz.mk
+@@ -67,6 +67,9 @@ OF_USE_DMCTL := 1
+ # FRP
+ OF_ENABLE_FRP_ADDON := 1
+ 
++# require the user to reboot the recovery after flashing a ROM
++OF_BLOCK_OPERATIONS_AFTER_ROM_FLASH := 1
++
+ # automatically wipe /metadata after formatting /data (doesn't seem necessary here)
+ # OF_WIPE_METADATA_AFTER_DATAFORMAT := 1
+ 
