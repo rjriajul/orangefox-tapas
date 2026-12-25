@@ -1,0 +1,72 @@
+name: Build OrangeFox
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "baseline: official source, unchanged. patched: with the patches in this repo."
+        type: choice
+        options: [baseline, patched]
+        default: baseline
+        required: true
+
+permissions:
+  contents: read
+
+run-name: Build OrangeFox (${{ inputs.variant }})
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: bash
+    env:
+      VARIANT: ${{ inputs.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the scripts
+        run: shellcheck --severity=warning build.sh
+
+      - name: Free disk and add swap
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache /usr/local/.ghcup /usr/share/swift
+          sudo fallocate -l 16G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build
+          sudo swapon /swapfile-build
+          free -h
+          df -h /
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl device-tree-compiler flex fontconfig \
+            g++-multilib gcc-multilib git gnupg gperf jq lib32ncurses-dev lib32z1-dev \
+            libc6-dev-i386 libelf-dev libncurses-dev libssl-dev libxml2-utils lz4 m4 \
+            python-is-python3 python3 rsync unzip uuid-runtime xsltproc zip zlib1g-dev
+
+      - name: Build
+        run: bash build.sh "$VARIANT" 2>&1 | tee build.log
+
+      - name: Upload the recovery
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OrangeFox-tapas-${{ inputs.variant }}
+          path: out/${{ inputs.variant }}/
+          if-no-files-found: error
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-log-${{ inputs.variant }}-${{ github.run_attempt }}
+          path: |
+            build.log
+            work/sync.log
+          if-no-files-found: warn
