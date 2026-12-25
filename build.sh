@@ -46,7 +46,7 @@ check_host() {
   [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || die "needs x86-64 Linux"
   for tool in git curl python3 java jq patch rsync zip unzip bc bison flex \
     gperf xsltproc m4 make gcc g++ sha256sum; do
-    command -v "$tool" >/dev/null || die "missing tool: $tool (see README.md)"
+    command -v "$tool" >/dev/null || die "missing tool: $tool (package list: .github/workflows/build.yml)"
   done
   [ ! -e "$SRC" ] || die "$SRC exists already; delete it or set WORK"
   [ ! -e "$TREE" ] || die "$TREE exists already; delete it or set WORK"
