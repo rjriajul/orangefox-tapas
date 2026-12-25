@@ -3,7 +3,9 @@
 # Snapdragon 685 siblings.
 #
 #   ./build.sh baseline   official source, unchanged
-#   ./build.sh patched    official source plus patches/*.patch
+#   ./build.sh patched    official source plus the patches:
+#                         patches/*.patch           device/xiaomi/topaz
+#                         patches/recovery/*.patch  bootable/recovery
 #
 # Needs x86-64 Linux, about 16 GB RAM plus swap, and 60 GB free disk.
 # The source goes to $WORK (default ./work), the results to ./out/<variant>.
@@ -69,15 +71,19 @@ get_repo_tool() {
   export PATH="$WORK/bin:$PATH"
 }
 
+apply_patches() { # source, patches...
+  local dir="$1" file
+  shift
+  [ "$VARIANT" = patched ] || return 0
+  for file in "$@"; do
+    echo "Applying ${file#"$ROOT"/patches/}"
+    patch -d "$dir" -p1 --fuzz=0 --no-backup-if-mismatch <"$file" || die "${file##*/} no longer applies"
+  done
+}
+
 get_device_tree() {
-  local file
   cp -a "$ROOT/device/xiaomi/topaz" "$TREE"
-  if [ "$VARIANT" = patched ]; then
-    for file in "$ROOT"/patches/*.patch; do
-      echo "Applying ${file##*/}"
-      patch -d "$TREE" -p1 --fuzz=0 --no-backup-if-mismatch <"$file" || die "${file##*/} no longer applies"
-    done
-  fi
+  apply_patches "$TREE" "$ROOT"/patches/*.patch
 }
 
 # The device tree names the Magisk file it wants in ~/Magisk.
@@ -120,6 +126,7 @@ sync_source() {
   grep -q FOX_VENDOR_CMD "$SRC/build/make/core/Makefile" ||
     die "the build system is not patched for OrangeFox"
   [ -f "$SRC/bootable/recovery/orangefox.mk" ] || die "the OrangeFox recovery source is missing"
+  apply_patches "$SRC/bootable/recovery" "$ROOT"/patches/recovery/*.patch
 
   mkdir -p "$SRC/device/xiaomi"
   mv "$TREE" "$SRC/device/xiaomi/topaz"
@@ -176,7 +183,7 @@ collect() {
     echo "build files: $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
     echo "magisk: $MAGISK_NAME sha256:$MAGISK_SHA256"
     if [ "$VARIANT" = patched ]; then
-      for file in "$ROOT"/patches/*.patch; do echo "patch: ${file##*/}"; done
+      for file in "$ROOT"/patches/*.patch "$ROOT"/patches/recovery/*.patch; do echo "patch: ${file#"$ROOT"/patches/}"; done
     fi
   } >"$RESULT/build-info.txt"
   (cd "$RESULT" && sha256sum -- *.zip recovery.img source-commits.txt build-info.txt >SHA256SUMS && cat SHA256SUMS)
