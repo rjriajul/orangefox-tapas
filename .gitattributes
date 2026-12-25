@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.patch -text
+# Official files, kept byte for byte.
+device/** -text
