@@ -1,0 +1,27 @@
+Unmount the SD card before a reboot
+
+OrangeFox mounts an exFAT card with exfat-fuse, which marks the card as "in
+use" and clears the mark only when it is unmounted. OrangeFox restarts without
+unmounting it. A tapas log shows the result at the next start:
+
+  WARN: volume was not unmounted cleanly.
+
+Same setting, same maintainer (DarthJabba9), on another phone:
+  https://gitlab.com/OrangeFox/device/alioth/-/commit/da8c7c8c
+What it does in the OrangeFox source (TWFunc::tw_reboot):
+  https://gitlab.com/OrangeFox/bootable/Recovery/-/blob/8d3349a974abf4da7e477d2f590386566ede1d5e/twrp-functions.cpp
+
+diff --git a/fox_topaz.mk b/fox_topaz.mk
+index da708aa..7e1ad4b 100644
+--- a/fox_topaz.mk
++++ b/fox_topaz.mk
+@@ -47,6 +47,9 @@ OF_FL_PATH1 := /system/etc/flashlight
+ # ensure that /sdcard is bind-unmounted before f2fs data repair or format
+ OF_UNBIND_SDCARD_F2FS := 1
+ 
++# unmount sdcards before rebooting
++OF_UNMOUNT_SDCARDS_BEFORE_REBOOT := 1
++
+ # number of list options before scrollbar creation
+ OF_OPTIONS_LIST_NUM := 9
+ 
