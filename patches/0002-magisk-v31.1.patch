@@ -1,0 +1,26 @@
+Bundle Magisk v31.1 instead of v30.7
+
+v31.1 is the newest stable Magisk. Zygisk support for Android 17 arrived in
+v31.0. The file is only the optional Magisk add-on; it is not part of the
+recovery image.
+
+Same change, same maintainer (DarthJabba9), on two other phones:
+  https://gitlab.com/OrangeFox/device/alioth/-/commit/c996ed62
+  https://gitlab.com/OrangeFox/device/garnet/-/commit/d2f39230
+Release notes:
+  https://github.com/topjohnwu/Magisk/releases/tag/v31.0
+  https://github.com/topjohnwu/Magisk/releases/tag/v31.1
+
+diff --git a/vendorsetup.sh b/vendorsetup.sh
+index 278db47..fe3295f 100644
+--- a/vendorsetup.sh
++++ b/vendorsetup.sh
+@@ -54,7 +54,7 @@ if [ "$1" = "$FDEVICE" -o "$FOX_BUILD_DEVICE" = "$FDEVICE" ]; then
+ 	export FOX_DELETE_INITD_ADDON=1
+ 	export FOX_USE_ZSTD_BINARY=1
+ 	export FOX_USE_DATE_BINARY=1
+-	export FOX_USE_SPECIFIC_MAGISK_ZIP=~/Magisk/Magisk-v30.7.zip
++	export FOX_USE_SPECIFIC_MAGISK_ZIP=~/Magisk/Magisk-v31.1.zip
+ 	export FOX_USE_BUSYBOX_BINARY=1
+ 
+ 	export FOX_SETTINGS_ROOT_DIRECTORY=/data/recovery
